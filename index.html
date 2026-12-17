@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xx30 — ALM Binary Image Engine</title>
+<style>
+:root{--green:#087f63;--dark:#153d34;--bg:#edf4f1;--line:#d4e4de;--muted:#60756d}
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--bg);color:#18342c;font-family:Tahoma,Arial,sans-serif}
+main{max-width:980px;margin:auto;background:#fff;border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 12px 36px #18342c12}
+h1{margin:0 0 8px;color:var(--green)}h2{font-size:19px;margin:26px 0 12px;color:var(--dark)}
+p,.muted{color:var(--muted);line-height:1.7}.panel{background:#f5faf8;border:1px solid var(--line);border-radius:15px;padding:16px;margin:14px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+button,.fileButton{border:0;border-radius:11px;background:var(--green);color:white;padding:12px 17px;font-size:15px;cursor:pointer}
+button.secondary{background:var(--dark)}button.light{background:#e2f1eb;color:var(--dark);border:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=password],input[type=number],input[type=text]{width:100%;padding:12px;border:1px solid #b9d2c8;border-radius:10px;font-size:15px}
+input[type=file]{max-width:100%}label{display:block;font-weight:bold;margin:8px 0}
+.drop{border:2px dashed #8db9a8;border-radius:15px;padding:22px;text-align:center;background:#f8fcfa}
+.status{white-space:pre-wrap;background:#102d26;color:#c9f5df;border-radius:12px;padding:13px;min-height:48px;line-height:1.6;overflow-wrap:anywhere}
+.item{padding:10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+small{color:var(--muted)}audio{width:100%;margin-top:12px}
+.warning{background:#fff5d9;border:1px solid #eed48c;color:#725513;border-radius:12px;padding:12px;line-height:1.7}
+progress{width:100%;height:15px}
+footer{margin-top:24px;color:var(--muted);font-size:12px}
+@media(max-width:600px){body{padding:8px}main{padding:15px}.row>*{flex-basis:100%}}
+</style>
+</head>
+<body>
+<main>
+  <h1>🧩 Xx30 — ALM Binary Image Engine</h1>
+  <p>محرك محلي لتحويل الملفات الثنائية إلى صور PNG واستعادتها، مع تقسيم الملفات الكبيرة والتحقق من سلامة البيانات.</p>
+  <div class="warning">
+    الصور الناتجة حاويات بيانات وليست صوراً للعرض. أرسلها كملفات/مستندات دون تعديل أو ضغط. لا تستخدم JPEG أو تطبيقات تحرير الصور عليها.
+    التشفير اختياري؛ عند تفعيله احفظ كلمة المرور، فلا توجد آلية لاستعادتها.
+  </div>
+
+  <h2>1. اختيار الملف أو تسجيل الصوت</h2>
+  <div class="panel">
+    <div class="drop">
+      <label for="sourceFile">اختر أي ملف من الجهاز</label>
+      <input id="sourceFile" type="file">
+      <p id="sourceInfo" class="muted">لم يتم اختيار ملف بعد.</p>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="recordStart">🎙️ بدء التسجيل</button>
+      <button id="recordStop" class="secondary" disabled>إيقاف التسجيل</button>
+    </div>
+    <p id="recordStatus" class="muted">التسجيل يحتاج إلى إذن الميكروفون واتصال آمن (HTTPS أو localhost).</p>
+    <audio id="sourcePlayer" controls hidden></audio>
+  </div>
+
+  <h2>2. إعداد التحويل</h2>
+  <div class="panel">
+    <label><input id="encrypt" type="checkbox" checked> تشفير الملف باستخدام AES-256-GCM</label>
+    <label for="password">كلمة مرور التشفير</label>
+    <input id="password" type="password" autocomplete="new-password" placeholder="أدخل كلمة مرور قوية">
+    <label for="chunkMiB">حجم البيانات في كل صورة (MB)</label>
+    <input id="chunkMiB" type="number" min="1" max="8" step="1" value="2">
+    <small>تقسيم الملف إلى أجزاء صغيرة يساعد على تجنب تجاوز حدود Canvas والذاكرة. يمكن أن ينتج عن الملف الواحد عدة صور.</small>
+    <div style="margin-top:15px"><button id="encodeBtn">تحويل الملف إلى صور PNG</button></div>
+  </div>
+  <div id="encodeProgressWrap" hidden><progress id="encodeProgress" value="0" max="100"></progress></div>
+  <div id="pngList" class="panel" hidden></div>
+
+  <h2>3. استعادة الملف من الصور</h2>
+  <div class="panel">
+    <label for="pngFiles">اختر جميع صور PNG التابعة للملف نفسه</label>
+    <input id="pngFiles" type="file" accept="image/png" multiple>
+    <p id="pngInfo" class="muted">يجب اختيار كل الأجزاء الناتجة عن عملية التحويل نفسها.</p>
+    <label for="decodePassword">كلمة المرور (إذا كان التشفير مفعلاً)</label>
+    <input id="decodePassword" type="password" autocomplete="off" placeholder="أدخل كلمة المرور المستخدمة">
+    <button id="decodeBtn" class="secondary" style="margin-top:12px">استعادة وتجميع الملف</button>
+  </div>
+  <div id="decodeProgressWrap" hidden><progress id="decodeProgress" value="0" max="100"></progress></div>
+  <div id="restoredPanel" class="panel" hidden>
+    <strong id="restoredInfo">تمت الاستعادة</strong>
+    <div style="margin-top:12px"><button id="downloadRestored">تنزيل الملف المستعاد</button></div>
+    <audio id="restoredPlayer" controls hidden></audio>
+  </div>
+
+  <h2>سجل العمليات</h2>
+  <div id="status" class="status">Xx30 جاهز. اختر ملفاً للبدء.</div>
+  <footer>
+    Xx30 Prototype — يعمل داخل المتصفح. لا يتم إرسال الملفات إلى خادم. احفظ نسخاً احتياطية من ملفاتك الأصلية.
+  </footer>
+</main>
+<script>
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const MAGIC = new Uint8Array([0x58,0x78,0x33,0x30,0x50,0x4E,0x47,0x0A]); // Xx30PNG\n
+  const VERSION = 1;
+  const WIDTH = 1024;
+  const MAX_HEIGHT = 16384;
+  const MAX_CHUNK_MIB = 8;
+  let selectedFile = null;
+  let recordedBlob = null;
+  let recorder = null;
+  let recordChunks = [];
+  let generatedUrls = [];
+  let restoredBlob = null;
+  let sourceUrl = null;
+  let restoredUrl = null;
+
+  function log(message, error=false) {
+    $("status").textContent = (error ? "خطأ: " : "") + message;
+  }
+  function fmt(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1048576) return (bytes/1024).toFixed(2)+" KB";
+    return (bytes/1048576).toFixed(2)+" MB";
+  }
+  function hex(bytes) {
+    return [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,"0")).join("");
+  }
+  function u32(n) {
+    return new Uint8Array([(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255]);
+  }
+  function readU32(b,o) {
+    return b[o]*0x1000000 + (b[o+1]<<16) + (b[o+2]<<8) + b[o+3];
+  }
+  function concat(parts) {
+    const total = parts.reduce((n,p)=>n+p.length,0);
+    const out = new Uint8Array(total);
+    let offset=0;
+    for(const p of parts){out.set(p,offset);offset+=p.length;}
+    return out;
+  }
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i=0;i<bytes.length;i++) {
+      c ^= bytes[i];
+      for(let j=0;j<8;j++) c = (c>>>1) ^ (0xedb88320 & -(c&1));
+    }
+    return (~c)>>>0;
+  }
+  async function sha256(bytes) {
+    return hex(await crypto.subtle.digest("SHA-256", bytes));
+  }
+  function b64(bytes) {
+    let s="", step=0x8000;
+    for(let i=0;i<bytes.length;i+=step)
+      s += String.fromCharCode(...bytes.subarray(i,Math.min(i+step,bytes.length)));
+    return btoa(s);
+  }
+  function fromB64(s) {
+    const raw=atob(s), out=new Uint8Array(raw.length);
+    for(let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i);
+    return out;
+  }
+  function randomBytes(n) {
+    const a=new Uint8Array(n); crypto.getRandomValues(a); return a;
+  }
+  async function deriveKey(password,salt) {
+    const material=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      {name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},
+      material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]
+    );
+  }
+  function setProgress(which,value) {
+    const wrap=$(which+"ProgressWrap"), bar=$(which+"Progress");
+    wrap.hidden=false; bar.value=value;
+    if(value>=100) setTimeout(()=>wrap.hidden=true,1200);
+  }
+  function clearGenerated() {
+    for(const u of generatedUrls) URL.revokeObjectURL(u);
+    generatedUrls=[];
+  }
+  function setSource(file) {
+    selectedFile=file; recordedBlob=null;
+    $("sourceInfo").textContent=file ? `${file.name} — ${fmt(file.size)} — ${file.type || "نوع غير محدد"}` : "لم يتم اختيار ملف بعد.";
+    if(sourceUrl) URL.revokeObjectURL(sourceUrl);
+    sourceUrl=null;
+    if(file && file.type.startsWith("audio/")) {
+      sourceUrl=URL.createObjectURL(file);
+      $("sourcePlayer").src=sourceUrl; $("sourcePlayer").hidden=false;
+    } else $("sourcePlayer").hidden=true;
+  }
+  $("sourceFile").addEventListener("change",e=>setSource(e.target.files[0]||null));
+
+  $("recordStart").onclick=async()=>{
+    try {
+      if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error("التسجيل غير مدعوم في هذا المتصفح أو السياق.");
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const preferred=["audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus"].find(t=>MediaRecorder.isTypeSupported(t));
+      recorder=preferred ? new MediaRecorder(stream,{mimeType:preferred}) : new MediaRecorder(stream);
+      recordChunks=[];
+      recorder.ondataavailable=e=>{if(e.data?.size)recordChunks.push(e.data);};
+      recorder.onerror=e=>log("تعذر إكمال التسجيل: "+(e.error?.message||"خطأ غير معروف"),true);
+      recorder.onstop=()=>{
+        recordedBlob=new Blob(recordChunks,{type:recorder.mimeType||"audio/webm"});
+        selectedFile=new File([recordedBlob],"Xx30-recording"+(recordedBlob.type.includes("ogg")?".ogg":".webm"),{type:recordedBlob.type});
+        $("sourceInfo").textContent=`تسجيل صوتي — ${fmt(recordedBlob.size)} — ${recordedBlob.type}`;
+        if(sourceUrl)URL.revokeObjectURL(sourceUrl);
+        sourceUrl=URL.createObjectURL(recordedBlob);
+        $("sourcePlayer").src=sourceUrl;$("sourcePlayer").hidden=false;
+        $("recordStatus").textContent="انتهى التسجيل وأصبح جاهزاً للتحويل.";
+        $("recordStart").disabled=false;$("recordStop").disabled=true;
+        stream.getTracks().forEach(t=>t.stop());
+        log("اكتمل التسجيل: "+fmt(recordedBlob.size));
+      };
+      recorder.start(500);
+      $("recordStart").disabled=true;$("recordStop").disabled=false;
+      $("recordStatus").textContent="جاري التسجيل...";
+      log("بدأ التسجيل.");
+    } catch(e){log(e.message,true);}
+  };
+  $("recordStop").onclick=()=>{
+    if(recorder && recorder.state!=="inactive") recorder.stop();
+  };
+
+  // Binary container per PNG: MAGIC(8), headerLength(4), chunkLength(4), CRC32(4), UTF-8 JSON header, raw chunk bytes.
+  function makeEnvelope(header,chunk) {
+    const h=new TextEncoder().encode(JSON.stringify(header));
+    return concat([MAGIC,u32(h.length),u32(chunk.length),u32(crc32(chunk)),h,chunk]);
+  }
+  function envelopeToPng(envelope) {
+    const pixels=Math.ceil(envelope.length/3);
+    const height=Math.ceil(pixels/WIDTH);
+    if(height<1 || height>MAX_HEIGHT) throw new Error("حجم الجزء يتجاوز حدود الصورة. قلل حجم الجزء.");
+    const canvas=document.createElement("canvas");
+    canvas.width=WIDTH; canvas.height=height;
+    const ctx=canvas.getContext("2d",{willReadFrequently:false});
+    const image=ctx.createImageData(WIDTH,height);
+    let j=0;
+    for(let p=0;p<WIDTH*height;p++){
+      const k=p*4;
+      image.data[k]=envelope[j++]||0;
+      image.data[k+1]=envelope[j++]||0;
+      image.data[k+2]=envelope[j++]||0;
+      image.data[k+3]=255;
+    }
+    ctx.putImageData(image,0,0);
+    return new Promise((resolve,reject)=>{
+      canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("فشل إنشاء PNG.")),"image/png");
+    });
+  }
+  async function encode() {
+    if(!selectedFile) throw new Error("اختر ملفاً أو سجل صوتاً أولاً.");
+    if(!crypto.subtle) throw new Error("Web Crypto غير متاح. افتح الصفحة عبر HTTPS أو localhost.");
+    const encrypt=$("encrypt").checked, password=$("password").value;
+    if(encrypt && password.length<8) throw new Error("استخدم كلمة مرور من 8 محارف على الأقل.");
+    const mib=Number($("chunkMiB").value);
+    if(!Number.isInteger(mib)||mib<1||mib>MAX_CHUNK_MIB) throw new Error("حجم الجزء يجب أن يكون بين 1 و8 MB.");
+    const original=new Uint8Array(await selectedFile.arrayBuffer());
+    const originalHash=await sha256(original);
+    let payload=original, salt=null, iv=null;
+    if(encrypt) {
+      salt=randomBytes(16); iv=randomBytes(12);
+      const key=await deriveKey(password,salt);
+      payload=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,tagLength:128},key,original));
+    }
+    const chunkSize=mib*1024*1024;
+    const count=Math.max(1,Math.ceil(payload.length/chunkSize));
+    const transferId=hex(randomBytes(16));
+    const list=$("pngList"); list.innerHTML=""; list.hidden=false;
+    clearGenerated();
+    const fragment=document.createDocumentFragment();
+    for(let i=0;i<count;i++){
+      const chunk=payload.slice(i*chunkSize,Math.min((i+1)*chunkSize,payload.length));
+      const header={
+        format:"Xx30",version:VERSION,transferId,index:i,count,
+        fileName:selectedFile.name || "restored.bin",
+        mimeType:selectedFile.type || "application/octet-stream",
+        originalSize:original.length,payloadSize:payload.length,
+        encrypted:encrypt,salt:salt?b64(salt):null,iv:iv?b64(iv):null,
+        kdf:encrypt?"PBKDF2-SHA256-310000":"none",
+        cipher:encrypt?"AES-256-GCM":"none",
+        sha256:originalHash
+      };
+      const png=await envelopeToPng(makeEnvelope(header,chunk));
+      const url=URL.createObjectURL(png); generatedUrls.push(url);
+      const row=document.createElement("div");row.className="item";
+      const name=document.createElement("span");
+      name.textContent=`${selectedFile.name} — الجزء ${i+1}/${count} — ${fmt(png.size)}`;
+      const a=document.createElement("a");a.href=url;
+      a.download=`Xx30_${transferId}_${String(i+1).padStart(4,"0")}.png`;
+      a.textContent="تنزيل PNG";a.style.color="#087f63";a.style.fontWeight="bold";
+      row.append(name,a);fragment.append(row);
+      setProgress("encode",Math.round((i+1)/count*100));
+    }
+    list.append(fragment);
+    log(`اكتمل التحويل.\nالملف الأصلي: ${fmt(original.length)}\nحجم البيانات المخزنة: ${fmt(payload.length)}\nعدد الصور: ${count}\nSHA-256: ${originalHash}\nالتشفير: ${encrypt?"AES-256-GCM":"متوقف"}`);
+  }
+  $("encodeBtn").onclick=async()=>{
+    $("encodeBtn").disabled=true;
+    try{await encode();}catch(e){log(e.message||String(e),true);}
+    finally{$("encodeBtn").disabled=false;}
+  };
+
+  $("pngFiles").addEventListener("change",e=>{
+    const files=[...e.target.files];
+    $("pngInfo").textContent=files.length?`تم اختيار ${files.length} صورة.`:"لم يتم اختيار صور.";
+  });
+
+  async function parsePng(file) {
+    const bitmap=await createImageBitmap(file);
+    try {
+      if(bitmap.width<1||bitmap.height<1||bitmap.width>32768||bitmap.height>32768) throw new Error("أبعاد الصورة غير مقبولة.");
+      const canvas=document.createElement("canvas");canvas.width=bitmap.width;canvas.height=bitmap.height;
+      const ctx=canvas.getContext("2d",{willReadFrequently:true});
+      ctx.drawImage(bitmap,0,0);
+      const rgba=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      const rgb=new Uint8Array(canvas.width*canvas.height*3);
+      for(let p=0,j=0;p<rgba.length;p+=4){rgb[j++]=rgba[p];rgb[j++]=rgba[p+1];rgb[j++]=rgba[p+2];}
+      if(rgb.length<20)throw new Error("الصورة أصغر من رأس Xx30.");
+      for(let i=0;i<8;i++)if(rgb[i]!==MAGIC[i])throw new Error("هذه الصورة ليست حاوية Xx30: "+file.name);
+      const hlen=readU32(rgb,8), clen=readU32(rgb,12), storedCrc=readU32(rgb,16);
+      const start=20, endHeader=start+hlen, endChunk=endHeader+clen;
+      if(hlen<2||hlen>65536||endChunk>rgb.length)throw new Error("أطوال الرأس أو البيانات غير صحيحة: "+file.name);
+      const header=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(rgb.subarray(start,endHeader)));
+      if(header.format!=="Xx30"||header.version!==VERSION)throw new Error("إصدار أو تنسيق غير مدعوم.");
+      const chunk=rgb.slice(endHeader,endChunk);
+      if(crc32(chunk)!==storedCrc)throw new Error("فشل CRC32؛ الصورة تالفة أو عُدلت: "+file.name);
+      return {header,chunk};
+    } finally {bitmap.close();}
+  }
+  async function decode() {
+    const files=[...$("pngFiles").files];
+    if(!files.length)throw new Error("اختر صور PNG أولاً.");
+    const parsed=[];
+    for(let i=0;i<files.length;i++){
+      parsed.push(await parsePng(files[i]));
+      setProgress("decode",Math.round((i+1)/files.length*45));
+    }
+    const first=parsed[0].header;
+    if(!Number.isInteger(first.count)||first.count<1||first.count>10000)throw new Error("عدد الأجزاء غير صالح.");
+    if(parsed.length!==first.count)throw new Error(`عدد الصور غير مكتمل: المطلوب ${first.count} صورة، والموجود ${parsed.length}.`);
+    const seen=new Set();
+    for(const part of parsed){
+      const h=part.header;
+      if(h.transferId!==first.transferId||h.count!==first.count||h.version!==VERSION)throw new Error("الصور لا تنتمي إلى عملية التحويل نفسها.");
+      if(!Number.isInteger(h.index)||h.index<0||h.index>=first.count||seen.has(h.index))throw new Error("رقم جزء مكرر أو غير صالح.");
+      for(const field of ["fileName","mimeType","originalSize","payloadSize","encrypted","sha256","salt","iv"])
+        if(h[field]!==first[field])throw new Error("اختلاف بيانات وصفية بين أجزاء الصورة.");
+      seen.add(h.index);
+    }
+    parsed.sort((a,b)=>a.header.index-b.header.index);
+    const total=parsed.reduce((n,p)=>n+p.chunk.length,0);
+    if(total!==first.payloadSize)throw new Error("الحجم المجمع لا يطابق الحجم المسجل.");
+    let payload=concat(parsed.map(p=>p.chunk));
+    setProgress("decode",65);
+    if(first.encrypted){
+      const password=$("decodePassword").value;
+      if(!password)throw new Error("أدخل كلمة المرور.");
+      try{
+        const key=await deriveKey(password,fromB64(first.salt));
+        payload=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(first.iv),tagLength:128},key,payload));
+      }catch{throw new Error("فشل فك التشفير: كلمة المرور خاطئة أو البيانات تالفة.");}
+    }
+    if(payload.length!==first.originalSize)throw new Error("حجم الملف المستعاد لا يطابق الحجم الأصلي.");
+    const actualHash=await sha256(payload);
+    if(actualHash!==first.sha256)throw new Error("فشل SHA-256؛ الملف المستعاد لا يطابق الأصل.");
+    restoredBlob=new Blob([payload],{type:first.mimeType||"application/octet-stream"});
+    if(restoredUrl)URL.revokeObjectURL(restoredUrl);
+    restoredUrl=URL.createObjectURL(restoredBlob);
+    $("restoredInfo").textContent=`تم التحقق والاستعادة: ${first.fileName} — ${fmt(payload.length)} — SHA-256 مطابق.`;
+    $("restoredPanel").hidden=false;
+    const audio=$("restoredPlayer");
+    if((first.mimeType||"").startsWith("audio/")){
+      audio.src=restoredUrl;audio.hidden=false;
+    }else{audio.pause();audio.removeAttribute("src");audio.hidden=true;}
+    $("downloadRestored").onclick=()=>{
+      const a=document.createElement("a");a.href=restoredUrl;a.download=first.fileName||"Xx30-restored.bin";a.click();
+    };
+    setProgress("decode",100);
+    log(`نجحت الاستعادة والتحقّق.\nالاسم: ${first.fileName}\nالحجم: ${fmt(payload.length)}\nMIME: ${first.mimeType}\nSHA-256: ${actualHash}\nالتشفير: ${first.encrypted?"AES-256-GCM":"غير مشفر"}`);
+  }
+  $("decodeBtn").onclick=async()=>{
+    $("decodeBtn").disabled=true;
+    try{await decode();}catch(e){log(e.message||String(e),true);$("restoredPanel").hidden=true;}
+    finally{$("decodeBtn").disabled=false;}
+  };
+})();
+</script>
+</body>
+</html>
